@@ -23,9 +23,22 @@ struct ChopnowApp: App {
         }
     }()
 
+    /// Onboarding shows on every launch for now, while the rest of the app is being built.
+    @State private var hasFinishedOnboarding = false
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            if hasFinishedOnboarding {
+                ContentView()
+                    .transition(.opacity)
+            } else {
+                OnboardingFlowView {
+                    withAnimation(.easeInOut(duration: 0.4)) {
+                        hasFinishedOnboarding = true
+                    }
+                }
+                .transition(.opacity)
+            }
         }
         .modelContainer(sharedModelContainer)
     }
