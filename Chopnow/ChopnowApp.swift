@@ -35,6 +35,9 @@ struct ChopnowApp: App {
     @State private var stage: Stage = .onboarding
     /// Kept here so the answers survive a trip to the account screens and back.
     @State private var onboarding = OnboardingViewModel()
+    @State private var account = AccountViewModel()
+    /// The signed-in person and their orders. Set when account creation finishes.
+    @State private var session: AppSession?
 
     var body: some Scene {
         WindowGroup {
@@ -47,21 +50,54 @@ struct ChopnowApp: App {
                     .transition(.opacity)
 
                 case .account:
-                    AccountFlowView {
+                    AccountFlowView(viewModel: account) {
                         onboarding.reopenLastQuestion()
                         show(.onboarding)
                     } onFinish: {
+                        session = makeSession()
                         show(.main)
                     }
                     .transition(.opacity)
 
                 case .main:
-                    ContentView()
+                    if let session {
+                        MainTabView(session: session) {
+                            signOut()
+                        }
                         .transition(.opacity)
+                    }
                 }
             }
         }
         .modelContainer(sharedModelContainer)
+    }
+
+    /// Carries what onboarding and account creation learned into the main app.
+    private func makeSession() -> AppSession {
+        let place = onboarding.deliveryPlace
+        let placeName = [place?.shortName, onboarding.selectedLandmark?.inlineName]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+
+        return AppSession(
+            firstName: account.firstName.trimmingCharacters(in: .whitespacesAndNewlines),
+            email: account.email,
+            phoneDigits: account.phoneDigits,
+            placeName: placeName.isEmpty ? String(localized: "Add a delivery address") : placeName,
+            areaName: place?.area ?? place?.shortName ?? String(localized: "Kampala"),
+            tasteTags: onboarding.dishes.filter { onboarding.selectedDishIDs.contains($0.id) }.map(\.name),
+            budgetTitle: onboarding.selectedBudget.map { String(localized: $0.title) },
+            emailPreferences: account.preferences
+        )
+    }
+
+    /// Ends the session and starts again from the first screen.
+    private func signOut() {
+        session?.signOut()
+        onboarding = OnboardingViewModel()
+        account = AccountViewModel()
+        show(.onboarding)
+        session = nil
     }
 
     private func show(_ newStage: Stage) {

@@ -25,8 +25,8 @@ struct EnterCodeView: View {
                 AccountHeader(
                     title: "Enter the code",
                     subtitle: viewModel.lastChannel == .whatsApp
-                        ? Text("Sent on WhatsApp to \(viewModel.displayPhone).")
-                        : Text("Sent by SMS to \(viewModel.displayPhone).")
+                        ? Text("Sent on WhatsApp to \(viewModel.maskedPhone).")
+                        : Text("Sent by SMS to \(viewModel.maskedPhone).")
                 )
                 .padding(.top, 20)
                 .staggeredEntrance(isVisible: hasAppeared, index: 0)

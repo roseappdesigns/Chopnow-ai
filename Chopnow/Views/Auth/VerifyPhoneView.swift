@@ -89,25 +89,22 @@ struct VerifyPhoneView: View {
                 phoneInput = viewModel.phoneText
             }
         }
-        .sensoryFeedback(.success, trigger: viewModel.carrier)
+        .sensoryFeedback(.success, trigger: viewModel.isPhoneValid) { _, isValid in
+            isValid
+        }
     }
 
-    /// Names the network as soon as the first digits give it away.
+    /// Explains why a full number cannot be used.
     @ViewBuilder
     private var carrierNote: some View {
         ZStack(alignment: .leading) {
-            if let carrier = viewModel.carrier {
-                SuccessChip(text: carrier.readyNote)
-                    .id(carrier)
-                    .transition(.scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
-            } else if viewModel.isPhoneUnsupported {
+            if viewModel.isPhoneUnsupported {
                 Text("Use an MTN or Airtel number, so you can pay with mobile money.")
                     .font(.jakarta(.medium, size: 13, relativeTo: .footnote))
                     .foregroundStyle(Color.chopBrandText)
                     .transition(.opacity)
             }
         }
-        .animation(.spring(duration: 0.4, bounce: 0.3), value: viewModel.carrier)
         .animation(.easeInOut(duration: 0.2), value: viewModel.isPhoneUnsupported)
     }
 }

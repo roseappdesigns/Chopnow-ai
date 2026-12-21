@@ -57,10 +57,6 @@ struct CreateAccountView: View {
                     }
                     .padding(.top, 20)
                     .staggeredEntrance(isVisible: hasAppeared, index: 4)
-
-                    spiceHint
-                        .padding(.top, 14)
-                        .staggeredEntrance(isVisible: hasAppeared, index: 5)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 16)
@@ -94,39 +90,20 @@ struct CreateAccountView: View {
         }
     }
 
-    /// Spice explaining what the email is for.
-    private var spiceHint: some View {
-        HStack(spacing: 8) {
-            SpiceBadge(size: 20)
-
-            Text("I’ll email you when your rider is 5 min away")
-                .font(.jakarta(.medium, size: 13, relativeTo: .footnote))
-                .foregroundStyle(Color.chopTextPrimary)
-        }
-        .padding(.leading, 8)
-        .padding(.trailing, 14)
-        .frame(minHeight: 34)
-        .background(Color.chopBrandTint.opacity(0.85), in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(Color.chopMandarin.opacity(0.4), lineWidth: 1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
     private var footer: some View {
         VStack(spacing: 0) {
             AccountNotice(text: viewModel.notice)
                 .padding(.bottom, 10)
 
-            // The terms and sign-in lines make way for the keyboard.
-            if !isEmailFocused {
-                Text("By continuing you agree to Chopnow’s Terms and Privacy Policy.")
-                    .font(.jakarta(.regular, size: 12, relativeTo: .caption))
-                    .foregroundStyle(Color.chopTextSecondary.opacity(0.7))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
+            PrimaryButton(title: "Continue") {
+                viewModel.submitEmail()
+            }
+            .disabled(!viewModel.isEmailValid)
+            .opacity(viewModel.isEmailValid ? 1 : 0.5)
+            .animation(.easeInOut(duration: 0.2), value: viewModel.isEmailValid)
 
+            // The sign-in and terms lines make way for the keyboard.
+            if !isEmailFocused {
                 HStack(spacing: 6) {
                     Text("Already have an account?")
                         .foregroundStyle(Color.chopTextSecondary)
@@ -138,16 +115,15 @@ struct CreateAccountView: View {
                     .foregroundStyle(Color.chopMandarinLight)
                 }
                 .font(.jakarta(.regular, size: 15, relativeTo: .subheadline))
-                .padding(.top, 14)
-                .padding(.bottom, 18)
-            }
+                .padding(.top, 18)
 
-            PrimaryButton(title: "Continue") {
-                viewModel.submitEmail()
+                Text("By continuing you agree to Chopnow’s Terms and Privacy Policy.")
+                    .font(.jakarta(.regular, size: 12, relativeTo: .caption))
+                    .foregroundStyle(Color.chopTextSecondary.opacity(0.7))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                    .padding(.top, 16)
             }
-            .disabled(!viewModel.isEmailValid)
-            .opacity(viewModel.isEmailValid ? 1 : 0.5)
-            .animation(.easeInOut(duration: 0.2), value: viewModel.isEmailValid)
         }
         .animation(.smooth(duration: 0.25), value: isEmailFocused)
         .staggeredEntrance(isVisible: hasAppeared, index: 6)

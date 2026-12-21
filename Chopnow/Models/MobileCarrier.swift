@@ -20,11 +20,19 @@ enum MobileCarrier: String {
         }
     }
 
-    /// Shown under the phone field, e.g. "MTN Uganda · MoMo ready".
-    var readyNote: LocalizedStringResource {
+    /// The network's mobile money service, e.g. "MTN MoMo".
+    var walletName: String {
         switch self {
-        case .mtn: "MTN Uganda · MoMo ready"
-        case .airtel: "Airtel Uganda · Airtel Money ready"
+        case .mtn: "MTN MoMo"
+        case .airtel: "Airtel Money"
+        }
+    }
+
+    /// The short name on the wallet's logo tile.
+    var badgeText: String {
+        switch self {
+        case .mtn: "MTN"
+        case .airtel: "airtel"
         }
     }
 }

@@ -125,6 +125,11 @@ final class AccountViewModel {
         "\(Self.countryCode) \(Self.grouped(phoneDigits))"
     }
 
+    /// The number with its digits hidden, for the code screen: "+256 **********"
+    var maskedPhone: String {
+        "\(Self.countryCode) \(String(repeating: "*", count: Self.phoneLength + 1))"
+    }
+
     private var internationalPhone: String {
         Self.countryCode + phoneDigits
     }
