@@ -18,7 +18,13 @@ struct OnboardingFlowView: View {
     /// Called when the person finishes or skips the last step.
     var onFinish: () -> Void = {}
 
-    @State private var viewModel = OnboardingViewModel()
+    @State private var viewModel: OnboardingViewModel
+
+    /// Pass a view model to keep the answers alive after this view goes away.
+    init(viewModel: OnboardingViewModel = OnboardingViewModel(), onFinish: @escaping () -> Void = {}) {
+        _viewModel = State(initialValue: viewModel)
+        self.onFinish = onFinish
+    }
     @Namespace private var spiceNamespace
 
     var body: some View {

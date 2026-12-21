@@ -23,23 +23,50 @@ struct ChopnowApp: App {
         }
     }()
 
-    /// Onboarding shows on every launch for now, while the rest of the app is being built.
-    @State private var hasFinishedOnboarding = false
+    /// The part of the app on screen.
+    private enum Stage {
+        case onboarding
+        case account
+        case main
+    }
+
+    /// Onboarding and account creation show on every launch for now, while the rest of the
+    /// app is being built.
+    @State private var stage: Stage = .onboarding
+    /// Kept here so the answers survive a trip to the account screens and back.
+    @State private var onboarding = OnboardingViewModel()
 
     var body: some Scene {
         WindowGroup {
-            if hasFinishedOnboarding {
-                ContentView()
-                    .transition(.opacity)
-            } else {
-                OnboardingFlowView {
-                    withAnimation(.easeInOut(duration: 0.4)) {
-                        hasFinishedOnboarding = true
+            ZStack {
+                switch stage {
+                case .onboarding:
+                    OnboardingFlowView(viewModel: onboarding) {
+                        show(.account)
                     }
+                    .transition(.opacity)
+
+                case .account:
+                    AccountFlowView {
+                        onboarding.reopenLastQuestion()
+                        show(.onboarding)
+                    } onFinish: {
+                        show(.main)
+                    }
+                    .transition(.opacity)
+
+                case .main:
+                    ContentView()
+                        .transition(.opacity)
                 }
-                .transition(.opacity)
             }
         }
         .modelContainer(sharedModelContainer)
+    }
+
+    private func show(_ newStage: Stage) {
+        withAnimation(.easeInOut(duration: 0.4)) {
+            stage = newStage
+        }
     }
 }

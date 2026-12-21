@@ -153,6 +153,13 @@ final class OnboardingViewModel {
         }
     }
 
+    /// Reopens the last question after onboarding has finished, e.g. when the person goes
+    /// back from the account screens.
+    func reopenLastQuestion() {
+        isFinished = false
+        move(to: deliveryPlace == nil ? .location : .deliveryPlace)
+    }
+
     /// Skips the intro pages, or the current question.
     func skip() {
         switch step {
