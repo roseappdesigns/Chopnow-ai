@@ -21,11 +21,27 @@ struct DemoPaymentService: PaymentServicing {
     }
 }
 
-/// Asks iOS for permission to send order alerts.
-enum OrderAlerts {
+/// Order alerts: the iOS permission, and the notifications that tell the person how their
+/// order is getting on while Chopnow is not on screen.
+nonisolated enum OrderAlerts {
+    /// What iOS has been told about alerts.
+    enum Permission: Sendable {
+        case notAsked
+        case allowed
+        case denied
+    }
+
+    static func permission() async -> Permission {
+        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+        case .notDetermined: .notAsked
+        case .denied: .denied
+        default: .allowed
+        }
+    }
+
     /// True if the person has not yet answered the system permission alert.
     static func canAsk() async -> Bool {
-        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .notDetermined
+        await permission() == .notAsked
     }
 
     /// Shows the system permission alert if the person has not answered it before.
@@ -33,5 +49,32 @@ enum OrderAlerts {
     @discardableResult
     static func requestPermission() async -> Bool {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+    }
+
+    /// One alert to deliver `delay` seconds from now.
+    struct Alert: Sendable {
+        let identifier: String
+        let title: String
+        let body: String
+        let delay: TimeInterval
+    }
+
+    /// Queues alerts with iOS. While Chopnow is open iOS keeps them quiet and the app
+    /// shows its own banner instead.
+    static func schedule(_ alerts: [Alert]) async {
+        guard await permission() == .allowed else { return }
+        let center = UNUserNotificationCenter.current()
+        for alert in alerts where alert.delay >= 1 {
+            let content = UNMutableNotificationContent()
+            content.title = alert.title
+            content.body = alert.body
+            content.sound = .default
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: alert.delay, repeats: false)
+            try? await center.add(UNNotificationRequest(identifier: alert.identifier, content: content, trigger: trigger))
+        }
+    }
+
+    static func cancelAll() {
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
     }
 }

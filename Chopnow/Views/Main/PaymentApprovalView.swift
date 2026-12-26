@@ -27,6 +27,11 @@ struct PaymentApprovalView: View {
     @State private var sentAt = Date.now
     @State private var hasAppeared = false
 
+    /// The network the prompt goes through.
+    private var carrier: MobileCarrier {
+        session.payment.carrier ?? .mtn
+    }
+
     /// How long the network keeps its prompt open, in seconds.
     private static let promptWindow = 120.0
     /// How long before another prompt can be sent, in seconds.
@@ -48,7 +53,7 @@ struct PaymentApprovalView: View {
                         .multilineTextAlignment(.center)
                         .contentTransition(.opacity)
 
-                    Text("Open the \(session.carrier.walletName) prompt on \(session.maskedPhone) and enter your PIN to pay.")
+                    Text("Open the \(carrier.walletName) prompt on \(session.payment.maskedPhone) and enter your PIN to pay.")
                         .font(.jakarta(.regular, size: 15, relativeTo: .subheadline))
                         .foregroundStyle(Color.chopTextSecondary)
                         .multilineTextAlignment(.center)
@@ -101,7 +106,7 @@ struct PaymentApprovalView: View {
     }
 
     private var noPromptHint: String {
-        switch session.carrier {
+        switch carrier {
         case .mtn: String(localized: "No prompt? Dial *165*8# and approve it under My approvals.")
         case .airtel: String(localized: "No prompt? Open Airtel Money and check your pending approvals.")
         }
@@ -112,7 +117,7 @@ struct PaymentApprovalView: View {
     private func collect() async {
         phase = .waiting
         do {
-            try await service.collect(amount: item.total, from: AccountViewModel.countryCode + session.phoneDigits)
+            try await service.collect(amount: item.total, from: AccountViewModel.countryCode + session.payment.id)
             phase = .approved
             // Let the ticks land before moving on.
             try await Task.sleep(for: .seconds(1.3))
@@ -151,12 +156,12 @@ struct PaymentApprovalView: View {
 
             VStack(spacing: 12) {
                 StepRow(
-                    title: String(localized: "Prompt sent to \(session.maskedPhone)"),
+                    title: String(localized: "Prompt sent to \(session.payment.maskedPhone)"),
                     trailing: sentAt.formatted(date: .omitted, time: .shortened),
                     state: .done
                 )
                 StepRow(
-                    title: String(localized: "Enter your \(session.carrier == .mtn ? "MoMo" : "Airtel Money") PIN"),
+                    title: String(localized: "Enter your \(carrier == .mtn ? "MoMo" : "Airtel Money") PIN"),
                     trailing: phase == .approved ? String(localized: "Done") : String(localized: "Now"),
                     state: phase == .approved ? .done : .current
                 )
@@ -197,10 +202,10 @@ struct PaymentApprovalView: View {
 
     private var amountCard: some View {
         HStack(spacing: 12) {
-            WalletTile(carrier: session.carrier, size: 44)
+            PaymentTile(method: session.payment, size: 44)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: session.walletLabel)
+                Text(verbatim: session.payment.label)
                     .font(.jakarta(.semibold, size: 16, relativeTo: .body))
                     .foregroundStyle(Color.chopTextPrimary)
 

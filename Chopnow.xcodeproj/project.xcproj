@@ -44,6 +44,8 @@
         "ENABLE_PREVIEWS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_KEY_NSLocationWhenInUseUsageDescription": "Chopnow uses your location to show kitchens that deliver to you and to guide your rider to your gate.",
+        "INFOPLIST_KEY_NSMicrophoneUsageDescription": "Chopnow uses the microphone so you can tell Spice what you want to eat.",
+        "INFOPLIST_KEY_NSSpeechRecognitionUsageDescription": "Chopnow turns what you say into text so Spice can find your food.",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
         "INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents": "YES",
         "INFOPLIST_KEY_UILaunchScreen_Generation": "YES",

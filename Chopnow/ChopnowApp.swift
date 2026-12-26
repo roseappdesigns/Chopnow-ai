@@ -30,14 +30,22 @@ struct ChopnowApp: App {
         case main
     }
 
-    /// Onboarding and account creation show on every launch for now, while the rest of the
-    /// app is being built.
-    @State private var stage: Stage = .onboarding
+    /// Onboarding and account creation show until someone has signed in on this device.
+    @State private var stage: Stage
     /// Kept here so the answers survive a trip to the account screens and back.
     @State private var onboarding = OnboardingViewModel()
     @State private var account = AccountViewModel()
     /// The signed-in person and their orders. Set when account creation finishes.
     @State private var session: AppSession?
+
+    private static let store = SessionStore()
+
+    init() {
+        // Someone already signed in on this device goes straight to the app.
+        let restored = AppSession(restoringFrom: Self.store)
+        _session = State(initialValue: restored)
+        _stage = State(initialValue: restored == nil ? .onboarding : .main)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -74,20 +82,15 @@ struct ChopnowApp: App {
 
     /// Carries what onboarding and account creation learned into the main app.
     private func makeSession() -> AppSession {
-        let place = onboarding.deliveryPlace
-        let placeName = [place?.shortName, onboarding.selectedLandmark?.inlineName]
-            .compactMap { $0 }
-            .joined(separator: " · ")
-
-        return AppSession(
+        AppSession(
             firstName: account.firstName.trimmingCharacters(in: .whitespacesAndNewlines),
             email: account.email,
             phoneDigits: account.phoneDigits,
-            placeName: placeName.isEmpty ? String(localized: "Add a delivery address") : placeName,
-            areaName: place?.area ?? place?.shortName ?? String(localized: "Kampala"),
+            address: onboarding.deliveryPlace.map { SavedAddress(place: $0, landmark: onboarding.selectedLandmark) },
             tasteTags: onboarding.dishes.filter { onboarding.selectedDishIDs.contains($0.id) }.map(\.name),
             budgetTitle: onboarding.selectedBudget.map { String(localized: $0.title) },
-            emailPreferences: account.preferences
+            emailPreferences: account.preferences,
+            store: Self.store
         )
     }
 

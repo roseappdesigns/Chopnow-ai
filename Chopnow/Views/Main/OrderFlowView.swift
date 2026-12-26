@@ -14,6 +14,8 @@ struct OrderFlowView: View {
     var skipConfirm = false
     var paymentService: any PaymentServicing = DemoPaymentService()
     let onClose: () -> Void
+    /// Opens help for an order. Help is not offered when nil.
+    var onHelp: ((Order.ID) -> Void)?
 
     private enum Stage: Hashable {
         case confirm
@@ -23,39 +25,78 @@ struct OrderFlowView: View {
     }
 
     @State private var stage: Stage?
+    @State private var isChoosingPayment = false
+
+    /// Where the flow starts. A voice order goes straight to payment, unless there is
+    /// nothing to approve (cash) or nowhere to deliver yet.
+    private var firstStage: Stage {
+        skipConfirm && !session.payment.isCash && session.address != nil ? .payment : .confirm
+    }
+
+    private var currentStage: Stage {
+        stage ?? firstStage
+    }
 
     var body: some View {
         ZStack {
             OnboardingBackground(style: .ember)
 
             Group {
-                switch stage ?? (skipConfirm ? .payment : .confirm) {
+                switch currentStage {
                 case .confirm:
                     ConfirmOrderView(session: session, item: item, onClose: onClose) {
-                        show(.payment)
+                        if session.payment.isCash {
+                            // Nothing to approve: cash is paid at the door.
+                            placeOrder()
+                        } else {
+                            show(.payment)
+                        }
                     }
                 case .payment:
-                    PaymentApprovalView(
-                        session: session,
-                        item: item,
-                        service: paymentService,
-                        onBack: { skipConfirm ? onClose() : show(.confirm) },
-                        onPayAnotherWay: { show(.confirm) }
-                    ) {
-                        let order = session.placeOrder(for: item)
-                        show(.placed(order.id))
+                    if session.payment.isCash {
+                        // Cash was just chosen; the order is placed as the sheet closes.
+                        Color.clear
+                    } else {
+                        PaymentApprovalView(
+                            session: session,
+                            item: item,
+                            service: paymentService,
+                            onBack: { skipConfirm ? onClose() : show(.confirm) },
+                            onPayAnotherWay: { isChoosingPayment = true },
+                            onApproved: placeOrder
+                        )
+                        // A different number gets its own prompt.
+                        .id(session.payment.id)
                     }
                 case .placed(let id):
                     OrderPlacedView(session: session, orderID: id) {
                         show(.tracking(id))
                     }
                 case .tracking(let id):
-                    LiveTrackingView(session: session, orderID: id, onClose: onClose)
+                    LiveTrackingView(
+                        session: session,
+                        orderID: id,
+                        onClose: onClose,
+                        onHelp: onHelp.map { help in { help(id) } }
+                    )
                 }
             }
             .transition(.opacity)
         }
         .preferredColorScheme(.dark)
+        .orderBanner(session: session)
+        .sheet(isPresented: $isChoosingPayment, onDismiss: {
+            if currentStage == .payment, session.payment.isCash {
+                placeOrder()
+            }
+        }) {
+            PaymentMethodsView(session: session)
+        }
+    }
+
+    private func placeOrder() {
+        let order = session.placeOrder(for: item)
+        show(.placed(order.id))
     }
 
     private func show(_ newStage: Stage) {
@@ -75,6 +116,8 @@ private struct ConfirmOrderView: View {
     let onPay: () -> Void
 
     @State private var hasAppeared = false
+    @State private var isChoosingAddress = false
+    @State private var isChoosingPayment = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -96,6 +139,31 @@ private struct ConfirmOrderView: View {
         .onAppear {
             hasAppeared = true
         }
+        .sheet(isPresented: $isChoosingAddress) {
+            AddressBookView(session: session)
+        }
+        .sheet(isPresented: $isChoosingPayment) {
+            PaymentMethodsView(session: session)
+        }
+    }
+
+    /// What the main button says and does depends on what is still missing.
+    private var payTitle: LocalizedStringResource {
+        if session.address == nil {
+            "Add a delivery address"
+        } else if session.payment.isCash {
+            "Place order · \(item.total.ugx)"
+        } else {
+            "Pay \(item.total.ugx)"
+        }
+    }
+
+    private var paymentNote: String {
+        if session.payment.isCash {
+            String(localized: "Pay your rider \(item.total.ugx) in cash when your food arrives.")
+        } else {
+            String(localized: "You’ll get an \(session.payment.carrier?.walletName ?? "") prompt on \(session.payment.maskedPhone). Your PIN stays with your network.")
+        }
     }
 
     private var panel: some View {
@@ -113,6 +181,8 @@ private struct ConfirmOrderView: View {
                     .accessibilityAddTraits(.isHeader)
 
                 Spacer()
+
+                SaveButton(session: session, item: item, size: 40)
 
                 GlassIconButton(systemImage: "xmark", accessibilityLabel: "Close", action: onClose)
             }
@@ -171,17 +241,18 @@ private struct ConfirmOrderView: View {
 
                 Spacer(minLength: 8)
 
-                // TODO: Change the address once the address screens are designed.
-                LinkButton(title: "Change") {}
+                LinkButton(title: session.address == nil ? "Add" : "Change") {
+                    isChoosingAddress = true
+                }
             }
             .padding(.top, 14)
 
             // How it is paid for.
             HStack(spacing: 12) {
-                WalletTile(carrier: session.carrier)
+                PaymentTile(method: session.payment)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: session.walletLabel)
+                    Text(verbatim: session.payment.label)
                         .font(.jakarta(.semibold, size: 15, relativeTo: .subheadline))
                         .foregroundStyle(Color.chopTextPrimary)
 
@@ -192,8 +263,9 @@ private struct ConfirmOrderView: View {
 
                 Spacer(minLength: 8)
 
-                // TODO: Change the payment method once the payment screens are designed.
-                LinkButton(title: "Change") {}
+                LinkButton(title: "Change") {
+                    isChoosingPayment = true
+                }
             }
             .padding(12)
             .chopCard(cornerRadius: 18)
@@ -208,10 +280,16 @@ private struct ConfirmOrderView: View {
             }
             .padding(.top, 14)
 
-            SpiceNote(text: String(localized: "You’ll get an \(session.carrier.walletName) prompt on this phone. Your PIN stays with your network."))
+            SpiceNote(text: paymentNote)
                 .padding(.top, 14)
 
-            PrimaryButton(title: "Pay \(item.total.ugx)", action: onPay)
+            PrimaryButton(title: payTitle) {
+                if session.address == nil {
+                    isChoosingAddress = true
+                } else {
+                    onPay()
+                }
+            }
                 .padding(.top, 14)
                 .padding(.bottom, 7)
         }
@@ -360,7 +438,7 @@ private struct OrderPlacedView: View {
 
                 Spacer(minLength: 8)
 
-                SuccessChip(text: "Paid")
+                SuccessChip(text: order.isPaid ? "Paid" : "Cash")
             }
 
             Rectangle()
@@ -369,7 +447,7 @@ private struct OrderPlacedView: View {
                 .padding(.vertical, 14)
 
             HStack {
-                Text(verbatim: "\(order.total.ugx) · \(session.shortWalletLabel)")
+                Text(verbatim: "\(order.total.ugx) · \(order.isPaid ? session.payment.shortLabel : String(localized: "pay rider"))")
                     .font(.jakarta(.regular, size: 14, relativeTo: .subheadline))
                     .foregroundStyle(Color.chopTextSecondary)
                     .lineLimit(1)
@@ -417,7 +495,7 @@ private struct OrderPlacedView: View {
 }
 
 #Preview("Confirm") {
-    OrderFlowView(session: .sample(), item: .pepperBeanStew) {}
+    OrderFlowView(session: .sample(), item: .pepperBeanStew, onClose: {})
 }
 
 #Preview("Placed") {

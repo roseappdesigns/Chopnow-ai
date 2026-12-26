@@ -12,7 +12,7 @@ enum CodeChannel {
 }
 
 /// What the person has agreed to hear about by email.
-struct EmailPreferences: Equatable {
+struct EmailPreferences: Equatable, Codable {
     var ordersAndDelivery = true
     var weeklyPicks = false
     var kitchenOffers = false

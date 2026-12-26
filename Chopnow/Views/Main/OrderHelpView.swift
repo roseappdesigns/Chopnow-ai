@@ -45,6 +45,8 @@ struct OrderHelpView: View {
     @State private var sentNotes: [String] = []
     @State private var hasOffer = false
     @State private var fix: Fix?
+    /// The words on the option the person picked, shown back as their reply.
+    @State private var fixTitle = ""
     @State private var draft = ""
     @State private var hasAppeared = false
     @FocusState private var isFieldFocused: Bool
@@ -97,6 +99,7 @@ struct OrderHelpView: View {
                         }
 
                         if let fix {
+                            UserBubble(text: fixTitle)
                             SpiceBubble(text: confirmation(of: fix))
                         }
 
@@ -114,6 +117,12 @@ struct OrderHelpView: View {
                         proxy.scrollTo("end", anchor: .bottom)
                     }
                 }
+                .onChange(of: isFieldFocused) {
+                    // Keep the latest message in view when the keyboard comes up.
+                    withAnimation(.smooth(duration: 0.35)) {
+                        proxy.scrollTo("end", anchor: .bottom)
+                    }
+                }
             }
 
             composer
@@ -123,6 +132,7 @@ struct OrderHelpView: View {
         }
         .background(OnboardingBackground(style: .ember))
         .preferredColorScheme(.dark)
+        .orderBanner(session: session)
         .onAppear {
             hasAppeared = true
         }
@@ -228,7 +238,11 @@ struct OrderHelpView: View {
 
             if fix == nil {
                 VStack(spacing: 8) {
-                    fixButton("Refund \(Self.refundAmount.ugx) to \(session.carrier == .mtn ? "MoMo" : "Airtel Money")", systemImage: "arrow.uturn.backward", fix: .refund)
+                    fixButton(
+                        order?.isPaid == true ? "Refund \(Self.refundAmount.ugx) to \(session.payment.isCash ? String(localized: "your wallet") : session.payment.walletShortName)" : "\(Self.refundAmount.ugx) off your next order",
+                        systemImage: "arrow.uturn.backward",
+                        fix: .refund
+                    )
                     fixButton("Free redelivery, hot", systemImage: "flame", fix: .redelivery)
                     fixButton("Talk to a person", systemImage: "person.wave.2", fix: .person)
                 }
@@ -243,6 +257,7 @@ struct OrderHelpView: View {
 
     private func fixButton(_ title: LocalizedStringResource, systemImage: String, fix newFix: Fix) -> some View {
         Button {
+            fixTitle = String(localized: title)
             withAnimation(.spring(duration: 0.4, bounce: 0.2)) {
                 fix = newFix
             }
@@ -274,7 +289,9 @@ struct OrderHelpView: View {
     private func confirmation(of fix: Fix) -> String {
         switch fix {
         case .refund:
-            String(localized: "Noted: a \(Self.refundAmount.ugx) refund to \(session.walletLabel). Refunds aren’t connected in this preview, so no money has moved.")
+            order?.isPaid == true
+                ? String(localized: "Noted: a \(Self.refundAmount.ugx) refund for order #\(String(order?.id ?? 0)). Refunds aren’t connected in this preview, so no money has moved.")
+                : String(localized: "Noted: \(Self.refundAmount.ugx) off your next order. Credits aren’t connected in this preview, so nothing has been added yet.")
         case .redelivery:
             String(localized: "Noted: a fresh, hot redelivery. Redelivery isn’t connected in this preview, so nothing has been sent.")
         case .person:
@@ -285,32 +302,7 @@ struct OrderHelpView: View {
     // MARK: - Composer
 
     private var composer: some View {
-        HStack(spacing: 10) {
-            TextField("Tell Spice more…", text: $draft, axis: .vertical)
-                .font(.jakarta(.regular, size: 16, relativeTo: .body))
-                .foregroundStyle(Color.chopTextPrimary)
-                .lineLimit(1...4)
-                .focused($isFieldFocused)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .strokeBorder(.white.opacity(isFieldFocused ? 0.3 : 0.14), lineWidth: 1)
-                }
-
-            Button(action: send) {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 48, height: 48)
-                    .background(LinearGradient.chopBrand, in: Circle())
-            }
-            .buttonStyle(PressScaleButtonStyle(pressedScale: 0.92))
-            .disabled(trimmedDraft.isEmpty)
-            .opacity(trimmedDraft.isEmpty ? 0.45 : 1)
-            .accessibilityLabel("Send")
-        }
+        MessageComposer(placeholder: "Tell Spice more…", text: $draft, isFocused: $isFieldFocused, onSend: send)
     }
 
     private var trimmedDraft: String {
@@ -323,6 +315,8 @@ struct OrderHelpView: View {
             sentNotes.append(trimmedDraft)
         }
         draft = ""
+        // Put the keyboard away so the choices Spice offers are not hidden behind it.
+        isFieldFocused = false
         showOffer()
     }
 }

@@ -15,17 +15,18 @@ struct LiveTrackingView: View {
     /// Opens help for this order. The help button is hidden when nil.
     var onHelp: (() -> Void)?
 
-    @State private var cameraPosition: MapCameraPosition = .region(Self.region)
+    @State private var cameraPosition: MapCameraPosition = .automatic
+    /// The road from the kitchen to the delivery address. Empty until it has been worked out.
+    @State private var route = DeliveryRoute(coordinates: [])
     @State private var hasAppeared = false
-
-    // TODO: Use the real route from the kitchen to the person's gate once riders are live.
-    private static let route = DeliveryRoute.introDemo
+    @State private var isChatting = false
+    @State private var isShowingCallNote = false
 
     /// Roughly how much of the map the sheet covers.
     private static let sheetAllowance: CGFloat = 330
 
     /// The area that shows the whole route with some room around it.
-    private static var region: MKCoordinateRegion {
+    private static func region(showing route: DeliveryRoute) -> MKCoordinateRegion {
         let latitudes = route.coordinates.map(\.latitude)
         let longitudes = route.coordinates.map(\.longitude)
         guard let south = latitudes.min(), let north = latitudes.max(),
@@ -73,21 +74,83 @@ struct LiveTrackingView: View {
         .preferredColorScheme(.dark)
         .onAppear {
             hasAppeared = true
+            session.banner = nil
         }
-        .sensoryFeedback(.success, trigger: session.order(withID: orderID)?.status == .delivered)
+        .task {
+            await loadRoute()
+        }
+        // This screen already shows every change, so the banner is not needed here.
+        .onChange(of: session.banner?.id) {
+            session.banner = nil
+        }
+        .sensoryFeedback(.impact(weight: .medium), trigger: session.order(withID: orderID)?.status)
+        .sheet(isPresented: $isChatting) {
+            RiderChatView(session: session, orderID: orderID)
+        }
+        .alert("Calling isn’t available yet", isPresented: $isShowingCallNote) {
+            Button("Message instead") {
+                isChatting = true
+            }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Riders aren’t connected to Chopnow yet, so there is no number to call. You can send a message instead.")
+        }
+    }
+
+    // MARK: - Route
+
+    /// Where the order is going: the saved address it was placed for, or the current one.
+    private var destination: SavedAddress? {
+        let name = session.order(withID: orderID)?.addressName
+        return session.addresses.first { $0.name == name } ?? session.address
+    }
+
+    /// Draws a straight line first so the map is never empty, then swaps in the real roads.
+    private func loadRoute() async {
+        guard let destination else { return }
+        let end = CLLocationCoordinate2D(latitude: destination.latitude, longitude: destination.longitude)
+        // TODO: Use the kitchen's real location once kitchens are connected.
+        // Until then each kitchen sits a short ride away, in a direction that stays the same for that kitchen.
+        let kitchen = session.order(withID: orderID)?.item.kitchen ?? ""
+        let offsets: [(Double, Double)] = [(0.0062, -0.0048), (-0.0055, 0.0060), (0.0050, 0.0066), (-0.0064, -0.0042)]
+        let offset = offsets[kitchen.unicodeScalars.reduce(0) { $0 + Int($1.value) } % offsets.count]
+        let start = CLLocationCoordinate2D(latitude: end.latitude + offset.0, longitude: end.longitude + offset.1)
+
+        show(DeliveryRoute(coordinates: [start, end]))
+
+        let request = MKDirections.Request()
+        request.transportType = .automobile
+        request.source = MKMapItem(location: CLLocation(latitude: start.latitude, longitude: start.longitude), address: nil)
+        request.destination = MKMapItem(location: CLLocation(latitude: end.latitude, longitude: end.longitude), address: nil)
+
+        guard let polyline = try? await MKDirections(request: request).calculate().routes.first?.polyline,
+              polyline.pointCount > 1 else {
+            // No roads found, e.g. offline. The straight line stays.
+            return
+        }
+        let points = UnsafeBufferPointer(start: polyline.points(), count: polyline.pointCount)
+        // Finish at the gate itself; directions stop at the nearest road.
+        show(DeliveryRoute(coordinates: points.map(\.coordinate) + [end]))
+    }
+
+    private func show(_ newRoute: DeliveryRoute) {
+        route = newRoute
+        withAnimation(.smooth(duration: 0.6)) {
+            cameraPosition = .region(Self.region(showing: newRoute))
+        }
     }
 
     // MARK: - Map
 
     private func map(_ order: Order) -> some View {
-        let rider = Self.route.sample(at: order.status == .delivered ? 1 : order.rideProgress)
+        let rider = route.sample(at: order.status == .delivered ? 1 : order.rideProgress)
 
         return Map(position: $cameraPosition, interactionModes: [.pan, .zoom]) {
             // Round caps on near-zero dashes draw the route as a row of dots.
-            MapPolyline(coordinates: Self.route.coordinates)
+            MapPolyline(coordinates: route.coordinates)
                 .stroke(Color.chopMandarinLight, style: StrokeStyle(lineWidth: 5, lineCap: .round, dash: [0.1, 11]))
 
-            if let start = Self.route.start {
+            if let start = route.start {
                 Annotation(order.item.kitchen, coordinate: start, anchor: .top) {
                     // Below the road, clear of the rider.
                     MapLabel(text: order.item.kitchen, systemImage: "fork.knife")
@@ -96,7 +159,7 @@ struct LiveTrackingView: View {
                 .annotationTitles(.hidden)
             }
 
-            if let destination = Self.route.destination {
+            if let destination = route.destination {
                 Annotation("Your gate", coordinate: destination, anchor: .bottom) {
                     // Above the road, clear of the rider.
                     MapLabel(text: String(localized: "Your gate"), systemImage: "house.fill")
@@ -174,23 +237,12 @@ struct LiveTrackingView: View {
         .frame(height: 52)
     }
 
-    /// Minutes until the rider arrives.
-    private func minutesLeft(_ order: Order) -> Int {
-        switch order.status {
-        case .onTheWay:
-            // The sample ride stands in for the last six minutes of a real one.
-            max(Int((6 * (1 - order.rideProgress)).rounded(.up)), 1)
-        default:
-            max(Int((order.expectedAt.timeIntervalSinceNow / 60).rounded(.up)), 1)
-        }
-    }
-
     private func arrivalText(_ order: Order) -> String {
         if order.status == .delivered {
             let time = (order.deliveredAt ?? .now).shortClock
             return String(localized: "Delivered at \(time)")
         }
-        return String(localized: "Arriving \(order.expectedAt.shortClock) · \(minutesLeft(order)) min")
+        return String(localized: "Arriving \(order.expectedAt.shortClock) · \(order.minutesLeft) min")
     }
 
     // MARK: - Sheet
@@ -207,7 +259,7 @@ struct LiveTrackingView: View {
             riderRow(order)
                 .padding(.top, 14)
 
-            StatusSteps(status: order.status)
+            OrderStatusBar(status: order.status)
                 .padding(.top, 18)
 
             SpiceNote(text: spiceText(order))
@@ -227,7 +279,7 @@ struct LiveTrackingView: View {
 
                 Spacer(minLength: 8)
 
-                Text("\(order.total.ugx) · Paid")
+                Text(verbatim: "\(order.total.ugx) · \(order.isPaid ? String(localized: "Paid") : String(localized: "Cash on delivery"))")
                     .font(.jakarta(.semibold, size: 13, relativeTo: .footnote))
                     .foregroundStyle(Color.chopTextPrimary)
             }
@@ -285,9 +337,12 @@ struct LiveTrackingView: View {
 
             Spacer(minLength: 8)
 
-            // TODO: Open chat with, and call, the rider once riders are live.
-            GlassIconButton(systemImage: "message", accessibilityLabel: "Message rider") {}
-            GlassIconButton(systemImage: "phone", accessibilityLabel: "Call rider") {}
+            GlassIconButton(systemImage: "message", accessibilityLabel: "Message rider") {
+                isChatting = true
+            }
+            GlassIconButton(systemImage: "phone", accessibilityLabel: "Call rider") {
+                isShowingCallNote = true
+            }
         }
     }
 
@@ -296,6 +351,7 @@ struct LiveTrackingView: View {
         case .confirmed: String(localized: "Order confirmed")
         case .cooking: String(localized: "\(order.item.kitchen) is cooking")
         case .onTheWay: String(localized: "\(order.riderName) K. is on the way")
+        case .arriving: String(localized: "\(order.riderName) K. is arriving")
         case .delivered: String(localized: "\(order.riderName) K. delivered your order")
         }
     }
@@ -307,7 +363,9 @@ struct LiveTrackingView: View {
         case .cooking:
             String(localized: "\(order.riderName) is waiting at the kitchen. I’ll show him here as soon as he sets off.")
         case .onTheWay:
-            String(localized: "\(order.riderName) is \(minutesLeft(order)) min away. Watch him come down the road here.")
+            String(localized: "\(order.riderName) is \(order.minutesLeft) min away. Watch him come down the road here.")
+        case .arriving:
+            String(localized: "\(order.riderName) is almost at \(order.addressName). Head out to meet him.")
         case .delivered:
             String(localized: "Enjoy your meal, \(session.firstName). If anything is off, tell me and I’ll sort it out.")
         }
@@ -339,39 +397,6 @@ private struct MapLabel: View {
         }
         .fixedSize()
         .accessibilityHidden(true)
-    }
-}
-
-/// Four bars, one per stage of the order, filled up to the current one.
-private struct StatusSteps: View {
-    let status: Order.Status
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 6) {
-            ForEach(Order.Status.allCases, id: \.self) { step in
-                VStack(alignment: .leading, spacing: 6) {
-                    Capsule()
-                        .fill(.white.opacity(0.12))
-                        .overlay {
-                            Capsule()
-                                .fill(LinearGradient.chopBrand)
-                                .opacity(step <= status ? 1 : 0)
-                        }
-                        .frame(height: 4)
-
-                    Text(step.title)
-                        .font(.jakarta(step == status ? .semibold : .regular, size: 11, relativeTo: .caption2))
-                        .foregroundStyle(step <= status ? Color.chopTextPrimary : Color.chopTextSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .animation(.smooth(duration: 0.4), value: status)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Order status")
-        .accessibilityValue(Text(status.title))
     }
 }
 

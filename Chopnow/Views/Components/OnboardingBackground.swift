@@ -60,6 +60,11 @@ private struct DriftingMeshGradient: View {
                 colors: colors,
                 smoothsColors: true
             )
+            // The points already move every frame. If an animation from elsewhere reaches
+            // them, a new one is stacked on each frame and the app stalls.
+            .transaction { transaction in
+                transaction.animation = nil
+            }
         }
     }
 

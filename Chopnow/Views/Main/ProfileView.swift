@@ -8,7 +8,8 @@ import SwiftUI
 /// R7 · Profile. Who the person is, what Spice has learned about their taste, and settings.
 struct ProfileView: View {
     let session: AppSession
-    let onHelp: () -> Void
+    /// Opens another part of the app.
+    let open: (MainRoute) -> Void
     let onSignOut: () -> Void
 
     @State private var hasAppeared = false
@@ -25,8 +26,9 @@ struct ProfileView: View {
 
                     Spacer()
 
-                    // TODO: Open settings once that screen is designed.
-                    GlassIconButton(systemImage: "gearshape", accessibilityLabel: "Settings") {}
+                    GlassIconButton(systemImage: "gearshape", accessibilityLabel: "Settings") {
+                        open(.settings)
+                    }
                 }
                 .padding(.top, 8)
 
@@ -79,7 +81,7 @@ struct ProfileView: View {
                     .font(.jakarta(.semibold, size: 18, relativeTo: .headline))
                     .foregroundStyle(Color.chopTextPrimary)
 
-                Text(verbatim: "\(session.email) · ··· \(session.phoneDigits.suffix(3))")
+                Text(verbatim: "\(session.email) · ··· \(session.phoneDigits.suffix(4))")
                     .font(.jakarta(.regular, size: 13, relativeTo: .footnote))
                     .foregroundStyle(Color.chopTextSecondary)
                     .lineLimit(1)
@@ -88,8 +90,9 @@ struct ProfileView: View {
 
             Spacer(minLength: 0)
 
-            // TODO: Open profile editing once that screen is designed.
-            LinkButton(title: "Edit") {}
+            LinkButton(title: "Edit") {
+                open(.editProfile)
+            }
         }
         .padding(14)
         .chopCard()
@@ -189,17 +192,24 @@ struct ProfileView: View {
 
     private var settingsList: some View {
         VStack(spacing: 0) {
-            // TODO: These three open their own screens once designed.
-            SettingsRow(title: "Addresses", value: session.placeName) {}
+            SettingsRow(title: "Addresses", value: session.placeName) {
+                open(.addresses)
+            }
             rowDivider
-            SettingsRow(title: "Payment", value: session.walletLabel) {}
+            SettingsRow(title: "Payment", value: session.payment.label) {
+                open(.payment)
+            }
             rowDivider
             SettingsRow(
                 title: "Email updates",
                 value: String(localized: session.emailPreferences.ordersAndDelivery ? "On" : "Off")
-            ) {}
+            ) {
+                open(.emailUpdates)
+            }
             rowDivider
-            SettingsRow(title: "Help & support", value: nil, action: onHelp)
+            SettingsRow(title: "Help & support", value: nil) {
+                open(.help(session.orders.first?.id))
+            }
         }
         .chopCard()
     }
@@ -264,7 +274,7 @@ private struct SettingsRow: View {
 #Preview {
     ZStack {
         OnboardingBackground(style: .ember)
-        ProfileView(session: .sample(withPastOrder: true), onHelp: {}, onSignOut: {})
+        ProfileView(session: .sample(withPastOrder: true), open: { _ in }, onSignOut: {})
     }
     .preferredColorScheme(.dark)
 }
